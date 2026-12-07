@@ -66,6 +66,19 @@ Mỗi ô là **fill / recall / p99 (ms)**. Cả 21 dòng đều có foreign_rows
 
 **C4.** Bảng trên kiểm tra kết quả người dùng nhìn thấy khi các bộ lọc vận hành bình thường. Trong phép kiểm tra chỉ đọc với role analyst, thiếu ngữ cảnh trả 0 hàng. Khi gắn chi nhánh 18 trong giao dịch, cả bảng và view chạy theo quyền người gọi đều trả 1.864 hàng, trong đó 0 hàng ngoài chi nhánh. Kiểm tra catalog xác nhận bảng bật và ép buộc RLS, role analyst không có BYPASSRLS, còn role ETL có quyền đó. Đây là các kiểm tra độc lập trên máy lab. Chưa có kết quả đầy đủ của tám phép thử C4. Kiểm soát đề xuất cho CI gồm kiểm tra phạm vi ngữ cảnh theo giao dịch khi tái sử dụng kết nối, xác nhận view và hàm tra cứu chạy theo quyền người gọi, và đối chiếu các role có đặc quyền với danh sách dịch vụ được phê duyệt. Với đường truy cập hợp lệ, kiểm tra đồng thời số dòng đúng chi nhánh, số dòng khác chi nhánh và hành vi khi thiếu ngữ cảnh.
 
+**Mô phỏng chính sách C4 trên dữ liệu của bài.** Mô hình đọc cột `branch_id` trong 180.000 hàng đầu của `data/bank/tx-branch.parquet`, cùng tập giao dịch dùng cho Phần C. Mỗi yêu cầu mang chi nhánh từ danh tính đã xác thực và chi nhánh yêu cầu. Chỉ khi có danh tính và hai giá trị trùng nhau, mô hình mới lọc hàng theo chi nhánh đó. Các trường hợp còn lại nhận tập rỗng.
+
+| Chi nhánh từ danh tính | Chi nhánh yêu cầu | Số hàng mô hình trả | Hàng ngoài quyền |
+|---|---|---:|---:|
+| 1 | 1 | 17.605 | 0 |
+| 18 | 18 | 1.864 | 0 |
+| 95 | 95 | 358 | 0 |
+| 18 | Thiếu | 0 | 0 |
+| 18 | 1 | 0 | 0 |
+| Thiếu | 18 | 0 | 0 |
+
+Số 1.864 ở trường hợp chi nhánh 18 khớp phép đọc PostgreSQL được ghi ở trên. Sáu trường hợp kiểm tra phép lọc trong bộ nhớ. Việc áp quyền thực tế qua connection pool, view, hàm và role đặc quyền vẫn cần biên bản kiểm thử C4 của lab.
+
 **C5.** Theo cột plan, Qdrant quét exact với 358 và 1.864 điểm phù hợp, thấp hơn ngưỡng khoảng 2.560. CN 1 có 17.605 điểm phù hợp nên dùng filtered HNSW, dù recall đo được bằng 1. Với Qdrant, dịch vụ truy vấn cần lấy chi nhánh từ danh tính đã xác thực và bắt buộc gắn filter cho mọi yêu cầu. Phải giới hạn quyền truy cập trực tiếp và kiểm thử mọi đường vào dịch vụ.
 
 ## Phần D. Phục vụ dưới tải ghi và xoá
