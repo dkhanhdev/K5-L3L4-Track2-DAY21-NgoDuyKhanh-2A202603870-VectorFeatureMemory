@@ -44,7 +44,13 @@ VectorChord build nhanh gấp 5,22 lần HNSW nhưng tại hai điểm gần rec
 | HNSW m=4 | ef=5 | 0,3883 | 0,5004 | 0,8062 | 0,9284 | 1,140 |
 | IVFFlat lists=265 | probes=1 | 0,8808 | 0,9997 | 0,8924 | 0,9774 | 1,248 |
 
-Ở ef=5, số ứng viên thường chỉ đủ cho khoảng một nửa k=10. Truy vấn vẫn thành công, vì vậy cần theo dõi số hàng trả về chia cho k theo phân khúc. Trong ba lần build ở ef=5, m=16 có catch 0,8776–0,8869, còn m=4 đạt 0,7724–0,8692. Các hàng xóm bị mất có thể cùng nhãn hoặc khác nhãn với giao dịch được tìm thấy, nên mức giảm recall không chuyển thành mức giảm catch cố định. Theo dõi cả recall kỹ thuật lẫn catch ở FPR cố định. ANN tạo thêm dư địa tải ở quy mô lớn, trong khi exact vẫn đạt ngân sách ở baseline nhỏ. Khi phân bố theo tuần đổi, cần theo dõi catch trên nhãn đến muộn và đưa ca mới vào bộ nhớ kịp thời. [Kết quả nghiệp vụ](../results/fraud.csv)
+**B3a.** Với k=10 và ef_search=5, fill gần 0,50 ở cả sáu lượt HNSW. Engine có thể trả một danh sách ngắn hơn k mà truy vấn vẫn thành công. Theo dõi phân bố số hàng trả về chia cho k theo chi nhánh, cùng tỷ lệ truy vấn rỗng.
+
+**B3b.** So với exact, lần build đầu ở m=16 và ef=5 mất 51,71 điểm phần trăm recall nhưng chỉ mất 0,62 điểm catch@1%. Ở m=4 và cùng ef=5, hai mức giảm lần lượt là 61,17 và 8,53 điểm. Mất một hàng xóm vẫn có thể giữ nguyên quyết định nếu những hàng còn lại mang cùng nhãn và đóng góp tương tự vào điểm gian lận. Qua ba lần build, catch dao động 0,93 điểm ở m=16 và 9,68 điểm ở m=4. Cả ba lượt m=16 đều cao hơn ba lượt m=4, nhưng khoảng cách nhỏ nhất giữa hai nhóm chỉ 0,84 điểm. Nên giữ cả SLO recall và catch tại FPR cố định, đồng thời đo lặp trước khi coi một chênh lệch nhỏ là lợi ích ổn định. [Các dòng ef_search=5 và exact](../results/fraud.csv)
+
+**B3c.** Exact đáp ứng ngân sách trên bộ nhớ PaySim hiện tại. ANN giảm thời gian phản hồi để dành tài nguyên cho tải đồng thời. Ở giả định quét tuyến tính trong A2, 100 triệu hàng sẽ vượt xa 25 ms; quyết định dung lượng thực tế còn cần benchmark với dữ liệu và phân bố tải mục tiêu.
+
+**B3d.** Tỷ lệ gian lận trong dữ liệu nguồn tăng từ 0,225% ở tuần 0 lên 2,815% ở tuần 4. Chỉ riêng thay đổi tỷ lệ nền chưa đủ để suy ra catch giảm. Nếu hình thái gian lận mới thiếu hàng xóm đại diện trong bộ nhớ, các ca mới có thể nhận điểm thấp và bị bỏ sót ở cùng FPR. Cam kết insert lag p99 ≤ 2 giây ở Phần D hạn chế độ trễ sau khi ca được xác nhận. Thời gian chờ nhãn trước đó vẫn cần theo dõi riêng, cùng catch theo tuần. [Thống kê PaySim đi kèm bộ dữ liệu](../data/paysim/paysim-stats.json)
 
 ## Phần C. Cô lập chi nhánh
 
@@ -65,6 +71,13 @@ Mỗi ô là **fill / recall / p99 (ms)**. Cả 21 dòng đều có foreign_rows
 **C3.** Strict duy trì thứ tự khoảng cách khi quét. Relaxed cho phép thu thập ứng viên linh hoạt hơn, cần sắp xếp lại tập ứng viên ở truy vấn ngoài để màn hình hiển thị theo đúng khoảng cách. Các p99 là kết quả của 300 truy vấn một client.
 
 **C4.** Bảng trên kiểm tra kết quả người dùng nhìn thấy khi các bộ lọc vận hành bình thường. Trong phép kiểm tra chỉ đọc với role analyst, thiếu ngữ cảnh trả 0 hàng. Khi gắn chi nhánh 18 trong giao dịch, cả bảng và view chạy theo quyền người gọi đều trả 1.864 hàng, trong đó 0 hàng ngoài chi nhánh. Một phép đo bổ sung chạy trong giao dịch chỉ đọc với cùng role và chi nhánh: lấy vector của hàng đầu theo id mà analyst được xem rồi yêu cầu hàm invoker trả top-10. Hàm trả 1 hàng, thuộc CN 18 (fill 0,10, foreign_rows 0). Vector truy vấn này khác vector dùng trong bảng mô phỏng bên dưới. Kiểm tra catalog xác nhận bảng bật và ép buộc RLS, role analyst không có BYPASSRLS, còn role ETL có quyền đó. Đây là các kiểm tra độc lập trên máy lab. Chưa có kết quả đầy đủ của tám phép thử C4. Kiểm soát đề xuất cho CI gồm kiểm tra phạm vi ngữ cảnh theo giao dịch khi tái sử dụng kết nối, xác nhận view và hàm tra cứu chạy theo quyền người gọi, và đối chiếu các role có đặc quyền với danh sách dịch vụ được phê duyệt. Với đường truy cập hợp lệ, kiểm tra đồng thời số dòng đúng chi nhánh, số dòng khác chi nhánh và hành vi khi thiếu ngữ cảnh.
+
+| Phạm vi kiểm tra | Biện pháp kiểm soát | Điều kiện CI cần xác nhận |
+|---|---|---|
+| Kết nối dùng chung | Ngữ cảnh chi nhánh chỉ tồn tại trong giao dịch | Khi trả kết nối và mượn lại, yêu cầu thiếu ngữ cảnh thấy 0 hàng; yêu cầu hợp lệ chỉ thấy chi nhánh mới. |
+| View tra cứu | View phục vụ analyst thực thi theo quyền người gọi | Kiểm tra thuộc tính view và so tập chi nhánh của kết quả với danh tính thử nghiệm. |
+| Hàm tìm hàng xóm | Hàm phục vụ analyst dùng quyền người gọi | Kiểm tra thuộc tính hàm trong catalog. Trên bộ kiểm thử có hàng phù hợp, xác nhận kết quả có hàng và mọi hàng đều đúng chi nhánh. |
+| Tài khoản ETL | Tách danh tính ETL khỏi ứng dụng và rà soát quyền định kỳ | So danh sách đặc quyền với danh sách đã duyệt; CI báo lỗi nếu role của ứng dụng có quyền bỏ qua chính sách hàng. |
 
 **C4 mô phỏng — tám tình huống trên dữ liệu của bài.** Người dùng thuộc CN 18. Mô hình nhận phạm vi nhìn thấy làm đầu vào, rồi tính số hàng và số hàng khác CN 18 trên tập giao dịch. Cột cuối nêu điều cần xác nhận khi kiểm thử trên PostgreSQL.
 
